@@ -1,0 +1,13 @@
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #030b20; }
+#app { width: 100%; height: 100vh; height: 100dvh; position: relative; overflow: hidden; background: #08152d; }
+canvas { display: block; touch-action: none; }
+.game-panel { max-height: calc(100% - 24px); overflow-y: auto; overscroll-behavior: contain; top: 50% !important; }
+.game-panel h2 { margin: 0 0 14px; }
+.game-panel p { overflow-wrap: anywhere; }
+.game-panel button { min-height: 44px; }
+.ranking-period { width: 100%; margin-top: 12px; padding: 9px; border: 1px solid #b9a16c; border-radius: 8px; color: #fff1cf; background: #10274b; font-size: 16px; color-scheme: dark; }
+@media (orientation: portrait) {
+  #app { background: #08152d var(--forest-backdrop) center / cover no-repeat; }
+  .game-panel { width: min(360px, calc(100% - 28px)) !important; padding: 18px !important; }
+}
