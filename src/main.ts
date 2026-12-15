@@ -45,9 +45,15 @@ const boardStatus=document.createElement('p');
 board.append(period,boardStatus,entries);
 panel.append(heading, detail, nickname, play, note, leaderboardButton, board);
 const API = import.meta.env.VITE_API_URL || 'http://localhost:8080';
-type PlayerProfile = {id:string; nickname:string};
+type PlayerProfile = {id:string; nickname:string; token?:string};
+const localAPI = ['localhost','127.0.0.1'].includes(new URL(API, window.location.href).hostname);
+// Scope tokens to this game and API so development and production stay separate.
+const sessionKey = 'fairydot.v2.session.' + new URL(API, window.location.href).origin;
+let session = read(sessionKey);
 async function api(path:string, init:RequestInit = {}) {
- const response=await fetch(API+path,{...init,credentials:'include',signal:AbortSignal.timeout(10000)});
+ const headers = new Headers(init.headers);
+ if (session && !path.startsWith('/leaderboard')) headers.set('Authorization', `Bearer ${session}`);
+ const response=await fetch(API+path,{...init,headers,credentials:localAPI?'include':'omit',signal:AbortSignal.timeout(10000)});
  return response;
 }
 async function loadBoard(){
@@ -67,9 +73,13 @@ async function connectPlayer(name:string):Promise<PlayerProfile>{
  const existing=await api('/players/me');
  if(existing.ok)return await existing.json() as PlayerProfile;
  if(existing.status!==401)throw new Error('Player service unavailable');
+ session=''; save(sessionKey,'');
  const response=await api('/players',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({nickname:name})});
  if(!response.ok){const data=await response.json();throw new Error(data.error||'Registration failed');}
- return await response.json() as PlayerProfile;
+ const profile = await response.json() as PlayerProfile;
+ if (!profile.token || !/^[a-f0-9]{64}$/.test(profile.token)) throw new Error('Player session unavailable');
+ session=profile.token; save(sessionKey,session);
+ return profile;
 }
 function read(key:string) { try { return localStorage.getItem(key) || ''; } catch { return ''; } }
 function save(key:string,value:string) { try { localStorage.setItem(key,value); } catch { /* Storage can be disabled. */ } }

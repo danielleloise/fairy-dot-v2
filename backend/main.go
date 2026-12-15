@@ -84,16 +84,42 @@ func (a app) register(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	http.SetCookie(w, &http.Cookie{Name: "fairy_session", Value: t, Path: "/", HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: r.TLS != nil || os.Getenv("COOKIE_SECURE") == "true", MaxAge: 31536000})
-	reply(w, 201, p)
+	reply(w, 201, map[string]string{"id": p.ID, "nickname": p.Nickname, "token": t})
 }
+
+// Accept bearer sessions for the hosted frontend and existing cookies for local play.
+func sessionToken(r *http.Request) (string, error) {
+	var value string
+	if auth := r.Header.Get("Authorization"); auth != "" {
+		parts := strings.Fields(auth)
+		if len(parts) != 2 || !strings.EqualFold(parts[0], "Bearer") {
+			return "", errors.New("invalid authorization")
+		}
+		value = parts[1]
+	} else {
+		c, err := r.Cookie("fairy_session")
+		if err != nil {
+			return "", errors.New("no session")
+		}
+		value = c.Value
+	}
+	if len(value) != 64 {
+		return "", errors.New("invalid session")
+	}
+	if _, err := hex.DecodeString(value); err != nil {
+		return "", errors.New("invalid session")
+	}
+	return value, nil
+}
+
 func (a app) me(w http.ResponseWriter, r *http.Request) {
-	c, err := r.Cookie("fairy_session")
-	if err != nil || len(c.Value) != 64 {
+	t, err := sessionToken(r)
+	if err != nil {
 		fail(w, 401, "No player session")
 		return
 	}
 	var p player
-	err = a.db.QueryRow(r.Context(), `SELECT id::text,nickname FROM players WHERE session_token_hash=$1`, hash(c.Value)).Scan(&p.ID, &p.Nickname)
+	err = a.db.QueryRow(r.Context(), `SELECT id::text,nickname FROM players WHERE session_token_hash=$1`, hash(t)).Scan(&p.ID, &p.Nickname)
 	if errors.Is(err, pgx.ErrNoRows) {
 		fail(w, 401, "No player session")
 		return
@@ -169,12 +195,12 @@ func main() {
 	mux.HandleFunc("POST /games/finish", a.finishGame)
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		origin := r.Header.Get("Origin")
-if origin == "http://localhost:5173" ||
-    origin == "http://127.0.0.1:5173" ||
-    origin == "https://danielleloise.github.io" {
+		if origin == "http://localhost:5173" ||
+			origin == "http://127.0.0.1:5173" ||
+			origin == "https://danielleloise.github.io" {
 			w.Header().Set("Access-Control-Allow-Origin", origin)
 			w.Header().Set("Access-Control-Allow-Credentials", "true")
-			w.Header().Set("Access-Control-Allow-Headers", "Content-Type")
+			w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization")
 			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
 			w.Header().Add("Vary", "Origin")
 		} else if origin != "" {
@@ -190,11 +216,11 @@ if origin == "http://localhost:5173" ||
 		defer cancel()
 		mux.ServeHTTP(w, r.WithContext(ctx))
 	})
-port := os.Getenv("PORT")
-if port == "" {
-    port = "8080"
-}
+	port := os.Getenv("PORT")
+	if port == "" {
+		port = "8080"
+	}
 	server := &http.Server{Addr: "0.0.0.0:" + port, Handler: handler, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 20 * time.Second, IdleTimeout: 60 * time.Second}
-	log.Println("Fairy Dot API running on port 8080")
+	log.Println("Fairy Dot API running on port " + port)
 	log.Fatal(server.ListenAndServe())
 }

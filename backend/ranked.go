@@ -203,12 +203,12 @@ func replay(s []spawnSpec, events []click, endedAt int) (*round, error) {
 	return g, nil
 }
 func (a app) playerID(r *http.Request) (string, error) {
-	c, err := r.Cookie("fairy_session")
-	if err != nil || len(c.Value) != 64 {
+	t, err := sessionToken(r)
+	if err != nil {
 		return "", errors.New("no session")
 	}
 	var id string
-	err = a.db.QueryRow(r.Context(), `SELECT id::text FROM players WHERE session_token_hash=$1`, hash(c.Value)).Scan(&id)
+	err = a.db.QueryRow(r.Context(), `SELECT id::text FROM players WHERE session_token_hash=$1`, hash(t)).Scan(&id)
 	return id, err
 }
 func (a app) startGame(w http.ResponseWriter, r *http.Request) {
