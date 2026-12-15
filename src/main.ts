@@ -12,6 +12,56 @@ const toWorld = (x:number,y:number) => isPortrait() ? {x:y-110,y:x+70} : {x,y};
 const app = document.querySelector<HTMLElement>('#app')!;
 app.style.position = 'relative';
 app.style.setProperty('--forest-backdrop', `url("${import.meta.env.BASE_URL}assets/moonlit-forest.png")`);
+// Decorative layers are independent of the game arena and never receive input.
+const shimmer = document.createElement('div');
+shimmer.className = 'title-shimmer';
+shimmer.setAttribute('aria-hidden', 'true');
+shimmer.style.setProperty('--title-mask', `url("${import.meta.env.BASE_URL}assets/title-shimmer-mask.png")`);
+app.appendChild(shimmer);
+const ambience = document.createElement('div');
+ambience.className = 'fairy-ambience';
+ambience.setAttribute('aria-hidden', 'true');
+app.appendChild(ambience);
+for (let i = 0; i < 72; i++) {
+  const fly = document.createElement('span');
+  fly.className = 'ambient-firefly';
+  fly.style.setProperty('--x', `${Math.random()*100}%`);
+  fly.style.setProperty('--y', `${Math.random()*100}%`);
+  fly.style.setProperty('--size', `${1+Math.random()*2}px`);
+  fly.style.setProperty('--drift-x', `${(Math.random()-.5)*64}px`);
+  fly.style.setProperty('--drift-y', `${-12-Math.random()*42}px`);
+  fly.style.setProperty('--duration', `${4+Math.random()*7}s`);
+  fly.style.setProperty('--delay', `${-Math.random()*10}s`);
+  ambience.appendChild(fly);
+}
+const dustLayer = document.createElement('div');
+dustLayer.className = 'fairy-dust-layer';
+dustLayer.setAttribute('aria-hidden', 'true');
+app.appendChild(dustLayer);
+const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+let lastDust = -Infinity;
+function sparkle(e: PointerEvent, burst: boolean) {
+  if (reducedMotion.matches) return;
+  const bounds = app.getBoundingClientRect();
+  for (let i=0; i<(burst?8:2); i++) {
+    if (dustLayer.childElementCount >= 90) break;
+    const speck = document.createElement('span');
+    speck.className = 'cursor-dust';
+    speck.textContent = i%3===0 ? '✦' : '·';
+    speck.style.left = `${e.clientX-bounds.left}px`;
+    speck.style.top = `${e.clientY-bounds.top}px`;
+    speck.style.setProperty('--dx', `${(Math.random()-.5)*(burst?65:22)}px`);
+    speck.style.setProperty('--dy', `${(Math.random()-.5)*(burst?65:22)+12}px`);
+    speck.style.fontSize = `${5+Math.random()*7}px`;
+    dustLayer.appendChild(speck);
+    window.setTimeout(() => speck.remove(), 850);
+  }
+}
+app.addEventListener('pointermove', e => {
+  if (e.pointerType !== 'mouse' || performance.now()-lastDust < 35) return;
+  lastDust = performance.now(); sparkle(e,false);
+}, {passive:true});
+app.addEventListener('pointerdown', e => sparkle(e,true), {passive:true});
 const panel = document.createElement('div');
 Object.assign(panel.style, { position:'absolute', zIndex:'5', left:'50%', top:'57%', transform:'translate(-50%,-50%)', width:'min(340px, 85%)', padding:'24px', background:'rgba(5,18,43,.94)', border:'1px solid #b9a16c', borderRadius:'14px', color:'#fff1cf', textAlign:'center', fontFamily:'Georgia, serif', boxShadow:'0 8px 40px #0008' });
 panel.className='game-panel';
@@ -116,15 +166,6 @@ class ForestScene extends Phaser.Scene {
      this.bg=this.add.image(W/2,H/2,'forest');
      this.fitBackground();
    }
-   for(let i=0;i<65;i++){
-     const size=viewSize();
-     const x=Phaser.Math.Between(10,size.width-10), y=Phaser.Math.Between(60,size.height-20);
-     const fly=this.add.container(x,y);
-     fly.add([this.add.circle(0,0,5,0xffcf66,.06),this.add.circle(0,0,2.5,0xffd98a,.18),this.add.circle(0,0,1.2,0xffedb5,1)]);
-     fly.setScale(Phaser.Math.FloatBetween(.5,1.2));
-     this.tweens.add({targets:fly,x:x+Phaser.Math.Between(-45,45),y:y+Phaser.Math.Between(-55,55),duration:Phaser.Math.Between(3500,8500),ease:'Sine.easeInOut',yoyo:true,repeat:-1});
-     this.tweens.add({targets:fly,alpha:{from:.1,to:1},duration:Phaser.Math.Between(800,2800),delay:Phaser.Math.Between(0,3000),ease:'Sine.easeInOut',yoyo:true,repeat:-1});
-   }
    this.hudFrame=this.add.graphics().setDepth(19).setVisible(false);
    this.hudFrame.fillStyle(0x08152d,.88).fillRoundedRect(335,16,610,98,14);
    this.hudFrame.lineStyle(1.5,0xe1bf79,.9).strokeRoundedRect(335,16,610,98,14);
@@ -163,11 +204,11 @@ class ForestScene extends Phaser.Scene {
    this.menu();
    void api('/players/me').then(async r=>{if(r.ok){const profile=await r.json() as PlayerProfile;if(!this.active && !play.disabled){nickname.value=profile.nickname;save('fairydot.nickname',profile.nickname);}}}).catch(()=>{});
  }
- private fitBackground(){
-   if(!this.bg)return;
-   const {width,height}=viewSize();
-   this.bg.setPosition(width/2,height/2).setScale(Math.max(width/this.bg.width,height/this.bg.height));
- }
+private fitBackground() {
+    if (this.bg) {
+        this.bg.setVisible(false);
+    }
+}
  private layout=()=>{
    const {width,height}=viewSize();
    if(this.scale.gameSize.width!==width || this.scale.gameSize.height!==height)this.scale.setGameSize(width,height);
@@ -187,7 +228,7 @@ class ForestScene extends Phaser.Scene {
  }
  private clock(){return Math.min(MAX_ROUND,Math.max(this.round.now,Math.floor(performance.now()-this.started)));}
  private startRound(){
-   this.clearFairies();this.round=new Round(this.session?.schedule||practiceSchedule());this.started=performance.now();this.clicks=[];this.lastClick=-35;this.active=true;panel.style.display='none';this.hud.setVisible(true);this.hudFrame.setVisible(true);this.hearts.setVisible(true);if(this.bg && this.textures.exists('playForest')){this.bg.setTexture('playForest');app.style.setProperty('--forest-backdrop', `url("${import.meta.env.BASE_URL}assets/gameplay-forest.png")`);this.fitBackground();}this.round.advance(0);this.syncFairies();this.refreshHud();
+   shimmer.hidden = true;this.clearFairies();this.round=new Round(this.session?.schedule||practiceSchedule());this.started=performance.now();this.clicks=[];this.lastClick=-35;this.active=true;panel.style.display='none';this.hud.setVisible(true);this.hudFrame.setVisible(true);this.hearts.setVisible(true);if(this.bg && this.textures.exists('playForest')){this.bg.setTexture('playForest');app.style.setProperty('--forest-backdrop', `url("${import.meta.env.BASE_URL}assets/gameplay-forest.png")`);this.fitBackground();}this.round.advance(0);this.syncFairies();this.refreshHud();
  }
  private refreshHud(){const g=this.round;this.hud.setText(`Score ${g.score}    Time ${Math.ceil(Math.max(0,g.deadline-g.now)/1000)}s${isPortrait()?'\n':'    '}Streak ${g.streak} · ${g.multiplier()}×`);this.hearts.setText('♥ '.repeat(g.lives)+'♡ '.repeat(3-g.lives)+(this.session?'   Ranked':'   Practice'));}
  private spawn(s:Spawn){
@@ -225,4 +266,4 @@ class ForestScene extends Phaser.Scene {
  }
 
 }
-new Phaser.Game({type:Phaser.AUTO,width:viewSize().width,height:viewSize().height,parent:'app',backgroundColor:'#08152d',scale:{mode:Phaser.Scale.FIT,autoCenter:Phaser.Scale.CENTER_BOTH},scene:[ForestScene]});
+new Phaser.Game({type:Phaser.AUTO,width:viewSize().width,height:viewSize().height,parent:'app',transparent: true,scale:{mode:Phaser.Scale.FIT,autoCenter:Phaser.Scale.CENTER_BOTH},scene:[ForestScene]});
