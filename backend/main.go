@@ -169,7 +169,9 @@ func main() {
 	mux.HandleFunc("POST /games/finish", a.finishGame)
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		origin := r.Header.Get("Origin")
-		if origin == "http://localhost:5173" || origin == "http://127.0.0.1:5173" {
+if origin == "http://localhost:5173" ||
+    origin == "http://127.0.0.1:5173" ||
+    origin == "https://danielleloise.github.io" {
 			w.Header().Set("Access-Control-Allow-Origin", origin)
 			w.Header().Set("Access-Control-Allow-Credentials", "true")
 			w.Header().Set("Access-Control-Allow-Headers", "Content-Type")
@@ -188,7 +190,11 @@ func main() {
 		defer cancel()
 		mux.ServeHTTP(w, r.WithContext(ctx))
 	})
-	server := &http.Server{Addr: "127.0.0.1:8080", Handler: handler, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 20 * time.Second, IdleTimeout: 60 * time.Second}
+port := os.Getenv("PORT")
+if port == "" {
+    port = "8080"
+}
+	server := &http.Server{Addr: "0.0.0.0:" + port, Handler: handler, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 20 * time.Second, IdleTimeout: 60 * time.Second}
 	log.Println("Fairy Dot API running on port 8080")
 	log.Fatal(server.ListenAndServe())
 }
